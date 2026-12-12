@@ -123,6 +123,7 @@ type ChatCompletionRequest struct {
 	Stream           bool            `json:"stream"`
 	StreamOptions    *StreamOptions  `json:"stream_options"`
 	MaxTokens        *int            `json:"max_tokens"`
+	ThinkingBudget   *int            `json:"thinking_budget,omitempty"`
 	Seed             *int            `json:"seed"`
 	Stop             any             `json:"stop"`
 	Temperature      *float64        `json:"temperature"`
@@ -761,6 +762,9 @@ func FromChatRequest(r ChatCompletionRequest, thinking ...*model.Thinking) (*api
 
 	if r.MaxTokens != nil {
 		options["num_predict"] = *r.MaxTokens
+	}
+	if r.ThinkingBudget != nil {
+		options["thinking_budget"] = *r.ThinkingBudget
 	}
 
 	if r.Temperature != nil {

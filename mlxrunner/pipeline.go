@@ -174,6 +174,27 @@ func (r *Runner) Prepare(request *request) (err error) {
 
 	request.Tokens = tokens
 	request.MediaItems = items
+	if request.Options.ThinkingBudget < -1 {
+		return errors.New("thinking_budget must be >= -1")
+	}
+	if request.Options.ThinkingBudget >= 0 && len(request.ThinkingClose) > 0 {
+		if request.JSONDocument {
+			return errors.New("thinking_budget does not support grounding document output")
+		}
+		// This implementation supports models whose initial thinking ends
+		// with one special token. Never substitute text after the forward.
+		closing := r.Tokenizer.Encode(request.ThinkingClose[0], false)
+		if len(request.ThinkingClose) != 1 || len(closing) != 1 || r.Tokenizer.Decode(closing) != request.ThinkingClose[0] || r.Tokenizer.IsEOS(closing[0]) {
+			return errors.New("thinking_budget requires a single non-EOS thinking close token")
+		}
+		if request.Options.NumPredict < 2 {
+			return errors.New("thinking_budget requires room for a closing token and content")
+		}
+		// num_predict remains the total generation limit, including the
+		// closing token. Reserve at least one token for the answer.
+		request.Options.ThinkingBudget = min(request.Options.ThinkingBudget, request.Options.NumPredict-2)
+		request.ThinkingCloseToken = &closing[0]
+	}
 	return nil
 }
 

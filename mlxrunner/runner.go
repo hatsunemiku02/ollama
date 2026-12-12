@@ -35,12 +35,13 @@ type request struct {
 	CompletionRequest
 	Responses chan CompletionResponse
 
-	Ctx         context.Context //nolint:containedctx // Queued requests carry caller cancellation to the runner.
-	Tokens      []int32
-	MediaItems  []mediaItem
-	Layout      any // opaque PrepareMedia layout state, stamped on every batch
-	SamplerOpts sample.Options
-	Grammar     *grammarCompilation
+	Ctx                context.Context //nolint:containedctx // Queued requests carry caller cancellation to the runner.
+	Tokens             []int32
+	MediaItems         []mediaItem
+	Layout             any // opaque PrepareMedia layout state, stamped on every batch
+	SamplerOpts        sample.Options
+	Grammar            *grammarCompilation
+	ThinkingCloseToken *int32
 }
 
 func (r request) context() context.Context { return r.Ctx }

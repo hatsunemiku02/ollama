@@ -699,6 +699,7 @@ type Options struct {
 	NumKeep          int      `json:"num_keep,omitempty"`
 	Seed             int      `json:"seed,omitempty"`
 	NumPredict       int      `json:"num_predict,omitempty"`
+	ThinkingBudget   int      `json:"thinking_budget"` // -1 leaves initial thinking unlimited.
 	TopK             int      `json:"top_k,omitempty"`
 	TopP             float32  `json:"top_p,omitempty"`
 	MinP             float32  `json:"min_p,omitempty"`
@@ -1347,7 +1348,8 @@ func (opts *Options) FromMap(m map[string]any) error {
 func DefaultOptions() Options {
 	return Options{
 		// options set on request to runner
-		NumPredict: -1,
+		NumPredict:     -1,
+		ThinkingBudget: -1,
 
 		// set a minimal num_keep to avoid issues on context shifts
 		NumKeep:          4,

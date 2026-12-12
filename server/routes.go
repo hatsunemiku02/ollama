@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -139,6 +140,15 @@ func (s *Server) modelOptions(model *Model, requestOpts map[string]any) (api.Opt
 
 func (s *Server) modelOptionsWithEmbeddingBatchDefault(model *Model, requestOpts map[string]any, applyEmbeddingBatchDefault bool) (api.Options, error) {
 	opts := api.DefaultOptions()
+	if model != nil && model.IsMLX() {
+		if value := envconfig.ThinkingBudget(); value != "" {
+			budget, err := strconv.Atoi(value)
+			if err != nil || budget < -1 {
+				return api.Options{}, errors.New("OLLAMA_THINKING_BUDGET must be an integer >= -1")
+			}
+			opts.ThinkingBudget = budget
+		}
+	}
 	if opts.NumCtx == 0 {
 		opts.NumCtx = s.defaultNumCtx
 	}
@@ -160,6 +170,12 @@ func (s *Server) modelOptionsWithEmbeddingBatchDefault(model *Model, requestOpts
 	warnDeprecatedOptions(requestOpts)
 	if err := opts.FromMap(requestOpts); err != nil {
 		return api.Options{}, err
+	}
+	if opts.ThinkingBudget < -1 {
+		return api.Options{}, errors.New("thinking_budget must be >= -1")
+	}
+	if model != nil && !model.IsMLX() && opts.ThinkingBudget >= 0 {
+		return api.Options{}, errors.New("thinking_budget currently requires the MLX runner")
 	}
 
 	if applyEmbeddingBatchDefault {

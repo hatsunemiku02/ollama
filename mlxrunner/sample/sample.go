@@ -200,6 +200,7 @@ type slotState struct {
 	opts          Options
 	historyLen    int
 	randomCounter uint64
+	thinking      *thinkingBudget
 }
 
 type slotCtx struct {
@@ -363,6 +364,7 @@ func (s *Sampler) Remove(seqID int) {
 		return
 	}
 	delete(s.byID, seqID)
+	s.clearThinking(slot)
 
 	row := slices.Index(s.slots, slot)
 	s.slots = slices.Delete(s.slots, row, row+1)
@@ -426,11 +428,31 @@ func (s *Sampler) Sample(seqIDs []int, logits *mlx.Array) Result {
 
 	var res Result
 	mlx.ScopedArrays(func() []*mlx.Array {
+		var rows []*mlx.Array
+		for i, slot := range slots {
+			if slot.thinking != nil && slot.thinking.generated >= slot.thinking.limit {
+				if rows == nil {
+					rows = make([]*mlx.Array, len(slots))
+					for j := range rows {
+						rows[j] = logits.Slice(mlx.Slice(j, j+1), mlx.Slice())
+					}
+				}
+				rows[i] = s.thinkingScores(slot, rows[i], nil)
+			}
+		}
+		if rows != nil {
+			logits = mlx.Concatenate(rows, 0)
+		}
 		var token *mlx.Array
 		if opts0, ok := s.canBatch(slots); ok {
 			token = s.sampleTokensUniform(slots, opts0, logits)
 		} else {
 			token = s.sampleTokensSerial(slots, logits)
+		}
+		for i, slot := range slots {
+			if slot.thinking != nil {
+				s.advanceThinking(slot, token.Slice(mlx.Slice(i, i+1)))
+			}
 		}
 
 		res = Result{Token: token}
@@ -465,6 +487,7 @@ func (s *Sampler) Sample(seqIDs []int, logits *mlx.Array) Result {
 // [R,V] or [1,R,V].
 func (s *Sampler) Distribution(seqID int, logits *mlx.Array, draftTokens *mlx.Array) Distribution {
 	slot, logits, draftTokens := s.speculativeInputs("Distribution", seqID, logits, draftTokens)
+	logits = s.thinkingScores(slot, logits, draftTokens)
 	rows := logits.Dim(0)
 
 	var hist *mlx.Array
@@ -506,6 +529,7 @@ func (s *Sampler) SampleCandidates(seqID int, ids, scores *mlx.Array) (*mlx.Arra
 // with the end of the draft chain as in Distribution.
 func (s *Sampler) SpeculativeScores(seqID int, logits *mlx.Array, draftTokens *mlx.Array) *mlx.Array {
 	slot, logits, draftTokens := s.speculativeInputs("SpeculativeScores", seqID, logits, draftTokens)
+	logits = s.thinkingScores(slot, logits, draftTokens)
 	rows := logits.Dim(0)
 
 	var hist *mlx.Array
@@ -586,6 +610,12 @@ func (s *Sampler) Commit(seqID int, tokens []int32) {
 	slot, ok := s.byID[seqID]
 	if !ok {
 		panic(fmt.Sprintf("sample.Sampler.Commit: seqID %d not registered", seqID))
+	}
+	if budget := slot.thinking; budget != nil {
+		budget.generated += len(tokens)
+		if slices.Contains(tokens, budget.closeToken) {
+			s.clearThinking(slot)
+		}
 	}
 	if !slot.opts.usesHistory() {
 		return
