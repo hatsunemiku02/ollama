@@ -89,8 +89,9 @@ type compactionToolGroup struct {
 // ResponsesCompactionPlan contains the validated, ordered state required to
 // make and verify a compaction-model request.
 type ResponsesCompactionPlan struct {
-	Model  string
-	Stream bool
+	Model           string
+	Stream          bool
+	MaxOutputTokens *int
 
 	items        []CompactionTranscriptItem
 	tools        []compactionToolMetadata
@@ -111,11 +112,12 @@ type summarySelection struct {
 }
 
 type rawResponsesRequest struct {
-	Model  string                     `json:"model"`
-	Input  json.RawMessage            `json:"input"`
-	Stream *bool                      `json:"stream,omitempty"`
-	Tools  []ResponsesTool            `json:"tools,omitempty"`
-	Fields map[string]json.RawMessage `json:"-"`
+	Model           string                     `json:"model"`
+	Input           json.RawMessage            `json:"input"`
+	Stream          *bool                      `json:"stream,omitempty"`
+	Tools           []ResponsesTool            `json:"tools,omitempty"`
+	MaxOutputTokens *int                       `json:"max_output_tokens,omitempty"`
+	Fields          map[string]json.RawMessage `json:"-"`
 }
 
 // PrepareTriggeredCompaction recognizes the Codex v2 terminal trigger. It
@@ -206,6 +208,14 @@ func decodeRawResponsesRequest(body []byte) (rawResponsesRequest, []json.RawMess
 	if raw := fields["tools"]; len(raw) > 0 {
 		if err := json.Unmarshal(raw, &req.Tools); err != nil {
 			return rawResponsesRequest{}, nil, fmt.Errorf("invalid tools: %w", err)
+		}
+	}
+	if raw := fields["max_output_tokens"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &req.MaxOutputTokens); err != nil {
+			return rawResponsesRequest{}, nil, fmt.Errorf("invalid max_output_tokens: %w", err)
+		}
+		if req.MaxOutputTokens != nil && *req.MaxOutputTokens < 1 {
+			return rawResponsesRequest{}, nil, errors.New("max_output_tokens must be positive")
 		}
 	}
 
@@ -546,7 +556,8 @@ func newResponsesCompactionPlan(req rawResponsesRequest, rawItems []json.RawMess
 	}
 	stream := req.Stream != nil && *req.Stream
 	return &ResponsesCompactionPlan{
-		Model: req.Model, Stream: stream, items: items, tools: collectCompactionToolMetadata(req.Tools), groups: groups, forcedRefs: forced,
+		Model: req.Model, Stream: stream, MaxOutputTokens: req.MaxOutputTokens,
+		items: items, tools: collectCompactionToolMetadata(req.Tools), groups: groups, forcedRefs: forced,
 	}, nil
 }
 
@@ -806,6 +817,11 @@ func (p *ResponsesCompactionPlan) SummaryRequest(repairError string) ([]byte, er
 		return nil, err
 	}
 	prompt := `Summarize the conversation for another coding agent. Preserve the goal, decisions, constraints, repository state, changed files, test results, failures, active work, and next actions. After optional tool metadata, each following user message is one ordered transcript item: its JSON input_text describes the source item, and its input_image blocks belong to that item. Use retain_item_ids for exact source items, including images, that cannot safely be paraphrased. Tool calls and results are execution state; do not invent or edit them. Call create_summary exactly once.`
+	prompt += " Keep the summary concise, consolidate earlier summaries, and do not repeat information already preserved in retained items. Retain only source items that cannot safely be paraphrased."
+	if p.MaxOutputTokens != nil {
+		target := max(1, *p.MaxOutputTokens-*p.MaxOutputTokens/4)
+		prompt += fmt.Sprintf(" Aim for at most %d tokens for the entire create_summary arguments, including summary and retain_item_ids, so the JSON finishes within the %d-token output limit.", target, *p.MaxOutputTokens)
+	}
 	if p.omittedItems > 0 {
 		prompt += " " + fmt.Sprintf(compactionOmissionNotice, p.omittedItems)
 	}
@@ -836,6 +852,9 @@ func (p *ResponsesCompactionPlan) SummaryRequest(repairError string) ([]byte, er
 		"parallel_tool_calls": false,
 		"store":               false,
 		"stream":              false,
+	}
+	if p.MaxOutputTokens != nil {
+		request["max_output_tokens"] = *p.MaxOutputTokens
 	}
 	return json.Marshal(request)
 }
