@@ -187,13 +187,27 @@ func (r *Runner) Prepare(request *request) (err error) {
 		if len(request.ThinkingClose) != 1 || len(closing) != 1 || r.Tokenizer.Decode(closing) != request.ThinkingClose[0] || r.Tokenizer.IsEOS(closing[0]) {
 			return errors.New("thinking_budget requires a single non-EOS thinking close token")
 		}
-		if request.Options.NumPredict < 2 {
-			return errors.New("thinking_budget requires room for a closing token and content")
+		// Qwen's documented soft landing asks for a solution before closing
+		// thinking. Force the whole sequence through normal decoding so the
+		// model and its KV cache see the same transition as the output parser.
+		forced := closing
+		if request.ThinkingClose[0] == "</think>" {
+			const transition = "\n\nConsidering the limited time by the user, I have to give the solution based on the thinking directly now.\n</think>\n\n"
+			forced = r.Tokenizer.Encode(transition, false)
+			if r.Tokenizer.Decode(forced) != transition ||
+				!slices.Contains(forced, closing[0]) ||
+				slices.ContainsFunc(forced, r.Tokenizer.IsEOS) {
+				return errors.New("thinking_budget cannot encode the complete closing sequence")
+			}
+		}
+		if request.Options.NumPredict < len(forced)+1 {
+			return errors.New("thinking_budget requires room for the closing sequence and content")
 		}
 		// num_predict remains the total generation limit, including the
-		// closing token. Reserve at least one token for the answer.
-		request.Options.ThinkingBudget = min(request.Options.ThinkingBudget, request.Options.NumPredict-2)
+		// closing sequence. Reserve at least one token for the answer.
+		request.Options.ThinkingBudget = min(request.Options.ThinkingBudget, request.Options.NumPredict-len(forced)-1)
 		request.ThinkingCloseToken = &closing[0]
+		request.ThinkingCloseTokens = forced
 	}
 	return nil
 }

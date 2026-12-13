@@ -853,7 +853,7 @@ func (s *batchScheduler) step() bool {
 			req.promptEval += time.Since(started)
 			s.r.Sampler.Add(slot.id, req.request.SamplerOpts, req.request.Tokens)
 			if close := req.request.ThinkingCloseToken; close != nil {
-				s.r.Sampler.SetThinkingBudget(slot.id, req.request.Options.ThinkingBudget, *close)
+				s.r.Sampler.SetThinkingBudget(slot.id, req.request.Options.ThinkingBudget, *close, req.request.ThinkingCloseTokens)
 			}
 			if req.grounding != nil && len(req.request.MediaItems) > 0 {
 				req.decoder = newGroundingDecoder(s.r, slot.id, req.spec, slot.targets, seed, req.prefill.position, req.media.rowLayout(), req.grounding)

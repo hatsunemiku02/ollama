@@ -612,8 +612,10 @@ func (s *Sampler) Commit(seqID int, tokens []int32) {
 		panic(fmt.Sprintf("sample.Sampler.Commit: seqID %d not registered", seqID))
 	}
 	if budget := slot.thinking; budget != nil {
+		naturalCount := min(len(tokens), max(0, budget.limit-budget.generated))
 		budget.generated += len(tokens)
-		if slices.Contains(tokens, budget.closeToken) {
+		if slices.Contains(tokens[:naturalCount], budget.closeToken) ||
+			budget.generated >= budget.limit+len(budget.closing) {
 			s.clearThinking(slot)
 		}
 	}
