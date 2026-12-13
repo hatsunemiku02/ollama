@@ -101,6 +101,7 @@ func resetResponsesRequestBody(r *http.Request, body []byte) {
 func (s *Server) handleResponsesCompaction(c *gin.Context, plan *openai.ResponsesCompactionPlan, stream bool) {
 	var validationErr error
 	overflowRetried := false
+	inferences := 0
 	for {
 		repair := ""
 		if validationErr != nil {
@@ -112,9 +113,21 @@ func (s *Server) handleResponsesCompaction(c *gin.Context, plan *openai.Response
 			return
 		}
 
+		inferences++
+		started := time.Now()
+		outputLimit := 0
+		if plan.MaxOutputTokens != nil {
+			outputLimit = *plan.MaxOutputTokens
+		}
+		slog.InfoContext(c.Request.Context(), "compaction generating summary",
+			"model", plan.Model, "summary_only", plan.SummaryOnly,
+			"inference", inferences, "request_bytes", len(request), "max_output_tokens", outputLimit)
 		response := s.runResponsesCompactionInference(c, request)
+		slog.InfoContext(c.Request.Context(), "compaction validating summary",
+			"model", plan.Model, "inference", inferences, "elapsed", time.Since(started),
+			"status", response.status, "response_bytes", response.body.Len())
 		if response.status < http.StatusOK || response.status >= http.StatusMultipleChoices {
-			if !overflowRetried && c.Request.Context().Err() == nil && isCompactionContextLimit(response) {
+			if !plan.SummaryOnly && !overflowRetried && c.Request.Context().Err() == nil && isCompactionContextLimit(response) {
 				if removed := plan.TrimForContextLimit(); removed > 0 {
 					overflowRetried = true
 					slog.WarnContext(c.Request.Context(), "retrying compaction after context overflow", "model", plan.Model, "omitted_items", removed)
@@ -127,6 +140,13 @@ func (s *Server) handleResponsesCompaction(c *gin.Context, plan *openai.Response
 
 		result, err := plan.Complete(response.body.Bytes())
 		if err != nil {
+			slog.WarnContext(c.Request.Context(), "compaction validation failed",
+				"model", plan.Model, "inference", inferences, "error", err)
+			if plan.SummaryOnly {
+				writeResponsesCompactionError(c, http.StatusInternalServerError, "compaction_failed",
+					"compaction failed; original history is unchanged: "+err.Error())
+				return
+			}
 			if validationErr != nil {
 				break
 			}

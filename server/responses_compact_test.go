@@ -270,8 +270,8 @@ func TestResponsesCompactUsesOrdinarySelectedCloudModel(t *testing.T) {
 	if len(paths) != 1 || paths[0] != "/v1/responses" {
 		t.Fatalf("compaction must use one ordinary Responses inference call, paths=%v", paths)
 	}
-	if bytes.Contains(bodies[0], []byte("original agent instructions")) {
-		t.Fatalf("top-level instructions leaked to compactor: %s", bodies[0])
+	if !bytes.Contains(bodies[0], []byte("original agent instructions")) {
+		t.Fatalf("caller summary instructions missing from compactor: %s", bodies[0])
 	}
 	var summaryRequest struct {
 		Model  string                 `json:"model"`
