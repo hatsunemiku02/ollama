@@ -210,7 +210,8 @@ type CompletionRequest struct {
 	Media   []MediaData
 	Options *api.Options
 	// JSONDocument selects model-decoded content instead of a JSON sampling grammar.
-	JSONDocument bool
+	JSONDocument    bool
+	IncludeProgress bool
 
 	Shift           bool
 	Truncate        bool
@@ -287,14 +288,15 @@ type Logprob struct {
 }
 
 type CompletionResponse struct {
-	Content               string        `json:"content"`
-	DoneReason            DoneReason    `json:"done_reason"`
-	Done                  bool          `json:"done"`
-	PromptEvalCount       int           `json:"prompt_eval_count"`
-	PromptEvalCachedCount *int          `json:"prompt_eval_cached_count,omitempty"`
-	PromptEvalDuration    time.Duration `json:"prompt_eval_duration"`
-	EvalCount             int           `json:"eval_count"`
-	EvalDuration          time.Duration `json:"eval_duration"`
+	Progress              *api.InferenceProgress `json:"progress,omitempty"`
+	Content               string                 `json:"content"`
+	DoneReason            DoneReason             `json:"done_reason"`
+	Done                  bool                   `json:"done"`
+	PromptEvalCount       int                    `json:"prompt_eval_count"`
+	PromptEvalCachedCount *int                   `json:"prompt_eval_cached_count,omitempty"`
+	PromptEvalDuration    time.Duration          `json:"prompt_eval_duration"`
+	EvalCount             int                    `json:"eval_count"`
+	EvalDuration          time.Duration          `json:"eval_duration"`
 
 	// Logprobs contains log probability information if requested
 	Logprobs []Logprob `json:"logprobs,omitempty"`

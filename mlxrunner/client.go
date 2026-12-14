@@ -122,17 +122,19 @@ func (c *Client) WaitUntilRunning(ctx context.Context) error {
 }
 
 type CompletionRequest struct {
-	Prompt        string
-	Media         []llm.MediaData
-	Format        json.RawMessage
-	Options       api.Options
-	Logprobs      bool
-	TopLogprobs   int
-	JSONDocument  bool
-	ThinkingClose []string
+	IncludeProgress bool
+	Prompt          string
+	Media           []llm.MediaData
+	Format          json.RawMessage
+	Options         api.Options
+	Logprobs        bool
+	TopLogprobs     int
+	JSONDocument    bool
+	ThinkingClose   []string
 }
 
 type CompletionResponse struct {
+	Progress   *api.InferenceProgress `json:"progress,omitempty"`
 	Content    string
 	Done       bool
 	DoneReason int
@@ -245,13 +247,14 @@ func jsonString(s string) string {
 // Completion implements llm.LlamaServer.
 func (c *Client) Completion(ctx context.Context, req llm.CompletionRequest, fn func(llm.CompletionResponse)) error {
 	creq := CompletionRequest{
-		Prompt:        req.Prompt,
-		Media:         req.Media,
-		Format:        requestGrammar(req),
-		Logprobs:      req.Logprobs,
-		TopLogprobs:   req.TopLogprobs,
-		JSONDocument:  req.JSONDocument,
-		ThinkingClose: req.ThinkingClose,
+		IncludeProgress: req.IncludeProgress,
+		Prompt:          req.Prompt,
+		Media:           req.Media,
+		Format:          requestGrammar(req),
+		Logprobs:        req.Logprobs,
+		TopLogprobs:     req.TopLogprobs,
+		JSONDocument:    req.JSONDocument,
+		ThinkingClose:   req.ThinkingClose,
 	}
 	if req.Options != nil {
 		creq.Options = *req.Options
@@ -296,6 +299,7 @@ func (c *Client) Completion(ctx context.Context, req llm.CompletionRequest, fn f
 		}
 
 		cresp := llm.CompletionResponse{
+			Progress:              raw.Progress,
 			Content:               raw.Content,
 			Done:                  raw.Done,
 			DoneReason:            llm.DoneReason(raw.DoneReason),

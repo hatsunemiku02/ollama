@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/ollama/ollama/api"
 	"github.com/ollama/ollama/discover"
 	"github.com/ollama/ollama/logutil"
 	"github.com/ollama/ollama/mlx"
@@ -669,10 +670,27 @@ func (s *batchScheduler) startPrefill(slot *batchSlot) {
 	req.media = s.r.openMedia(req.request)
 	req.spec = slot.speculation.open(req.request, req.media.rowLayout())
 	req.prefill = s.r.newPrefill(req.session, req.spec, req.media)
+	s.promptProgress(req, false)
 	if req.grounding != nil && len(req.request.MediaItems) > 0 {
 		req.media.grounding = req.grounding
 		req.prefill.grounding = req.grounding
 	}
+}
+
+func (s *batchScheduler) promptProgress(req *batchRequest, generating bool) {
+	if !req.request.IncludeProgress {
+		return
+	}
+	total := len(req.request.Tokens)
+	processed := total - len(req.session.remaining) + req.prefill.processed
+	phase := "reading_context"
+	if generating {
+		phase = "generating"
+		processed = total
+	}
+	req.responses = append(req.responses, CompletionResponse{
+		Progress: &api.InferenceProgress{Phase: phase, Processed: processed, Total: total},
+	})
 }
 
 func (s *batchScheduler) finish(slot *batchSlot, err error) {
@@ -825,6 +843,9 @@ func (s *batchScheduler) step() bool {
 			s.finish(slot, err)
 			break
 		}
+		if req.prefill.processed != before {
+			s.promptProgress(req, false)
+		}
 		if ready {
 			if req.promptEval == 0 {
 				req.promptEval = time.Since(req.prefill.started)
@@ -863,6 +884,7 @@ func (s *batchScheduler) step() bool {
 				req.decoder = s.r.pipelinedDecoder(slot.id, nil, slot.targets, seed.ExpandDims(-1), req.prefill.position, req.media.rowLayout(), req.grammar)
 			}
 			req.output = newGenerationOutput(s.r, req.request, req.session, req.promptEval)
+			s.promptProgress(req, true)
 			req.prefill = nil
 		}
 		break

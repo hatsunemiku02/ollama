@@ -3096,6 +3096,19 @@ func writeChatResponse(c *gin.Context, req api.ChatRequest, ch chan any) {
 	streamResponse(c, ch)
 }
 
+func writeChatProgress(c *gin.Context, req api.ChatRequest, phase string) {
+	if !req.IncludeProgress || (req.Stream != nil && !*req.Stream) || req.DebugRenderOnly {
+		return
+	}
+	c.Header("Content-Type", "application/x-ndjson")
+	if err := json.NewEncoder(c.Writer).Encode(api.ChatResponse{
+		Model: req.Model, CreatedAt: time.Now().UTC(),
+		Progress: &api.InferenceProgress{Phase: phase},
+	}); err == nil {
+		c.Writer.Flush()
+	}
+}
+
 func (s *Server) ChatHandler(c *gin.Context) {
 	checkpointStart := time.Now()
 
@@ -3316,6 +3329,7 @@ func (s *Server) ChatHandler(c *gin.Context) {
 		}
 	}
 
+	writeChatProgress(c, req, "preparing_model")
 	r, m, opts, err := s.scheduleRunnerForModel(c.Request.Context(), m, caps, req.Options, req.KeepAlive, req.Shift)
 	if errors.Is(err, errCapabilityCompletion) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%q does not support chat", req.Model)})
@@ -3381,6 +3395,7 @@ func (s *Server) ChatHandler(c *gin.Context) {
 		truncate = false
 	}
 	promptOpts := optionsForPrompt(opts, r)
+	writeChatProgress(c, req, "preparing_context")
 	prompt, media, err := chatPrompt(c.Request.Context(), m, r.Tokenize, promptOpts, msgs, processedTools, req.Think, truncate)
 	if err != nil {
 		slog.Error("chat prompt error", "error", err)
@@ -3434,6 +3449,7 @@ func (s *Server) ChatHandler(c *gin.Context) {
 			Media:           media,
 			Format:          req.Format,
 			JSONDocument:    jsonDocument,
+			IncludeProgress: req.IncludeProgress && (req.Stream == nil || *req.Stream),
 			Options:         opts,
 			Shift:           req.Shift == nil || *req.Shift,
 			Truncate:        truncate,
@@ -3446,6 +3462,13 @@ func (s *Server) ChatHandler(c *gin.Context) {
 			FormatFrames:    formatFrames,
 		}, func(r llm.CompletionResponse) {
 			if parserErr != nil {
+				return
+			}
+			if r.Progress != nil {
+				select {
+				case ch <- api.ChatResponse{Model: req.Model, CreatedAt: time.Now().UTC(), Progress: r.Progress}:
+				case <-ctx.Done():
+				}
 				return
 			}
 			res := api.ChatResponse{

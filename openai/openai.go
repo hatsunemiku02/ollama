@@ -121,6 +121,7 @@ type ChatCompletionRequest struct {
 	Model            string          `json:"model"`
 	Messages         []Message       `json:"messages"`
 	Stream           bool            `json:"stream"`
+	IncludeProgress  bool            `json:"include_progress,omitempty"`
 	StreamOptions    *StreamOptions  `json:"stream_options"`
 	MaxTokens        *int            `json:"max_tokens"`
 	ThinkingBudget   *int            `json:"thinking_budget,omitempty"`
@@ -166,14 +167,15 @@ type ChatCompletion struct {
 }
 
 type ChatCompletionChunk struct {
-	Id                string        `json:"id"`
-	Object            string        `json:"object"`
-	Created           int64         `json:"created"`
-	Model             string        `json:"model"`
-	SystemFingerprint string        `json:"system_fingerprint"`
-	Choices           []ChunkChoice `json:"choices"`
-	Usage             *Usage        `json:"usage,omitempty"`
-	Timings           *Timings      `json:"timings,omitempty"`
+	Id                string                 `json:"id"`
+	Object            string                 `json:"object"`
+	Created           int64                  `json:"created"`
+	Model             string                 `json:"model"`
+	SystemFingerprint string                 `json:"system_fingerprint"`
+	Choices           []ChunkChoice          `json:"choices"`
+	Usage             *Usage                 `json:"usage,omitempty"`
+	Timings           *Timings               `json:"timings,omitempty"`
+	Progress          *api.InferenceProgress `json:"progress,omitempty"`
 }
 
 // TODO (https://github.com/ollama/ollama/issues/5259): support []string, []int and [][]int
@@ -407,6 +409,12 @@ func toChunk(id string, r api.ChatResponse, includeRole bool) ChatCompletionChun
 // includeRole controls whether the "role" field appears in the delta (should be true
 // only for the first chunk in a stream, matching the OpenAI spec).
 func ToStreamChunks(id string, r api.ChatResponse, includeRole bool) []ChatCompletionChunk {
+	if r.Progress != nil {
+		chunk := toChunk(id, r, false)
+		chunk.Choices = []ChunkChoice{}
+		chunk.Progress = r.Progress
+		return []ChatCompletionChunk{chunk}
+	}
 	hasMixedResponse := r.Message.Thinking != "" && (r.Message.Content != "" || len(r.Message.ToolCalls) > 0)
 	if !hasMixedResponse {
 		return []ChatCompletionChunk{toChunk(id, r, includeRole)}
@@ -819,6 +827,7 @@ func FromChatRequest(r ChatCompletionRequest, thinking ...*model.Thinking) (*api
 		Format:          format,
 		Options:         options,
 		Stream:          &r.Stream,
+		IncludeProgress: r.Stream && r.IncludeProgress,
 		Tools:           r.Tools,
 		Think:           think,
 		Logprobs:        r.Logprobs != nil && *r.Logprobs,

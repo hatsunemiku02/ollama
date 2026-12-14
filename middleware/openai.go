@@ -147,7 +147,9 @@ func (w *ChatWriter) writeResponse(data []byte) (int, error) {
 			}
 
 			// ToStreamChunks always emits at least one chunk.
-			w.firstChunkSent = true
+			if chatResponse.Progress == nil {
+				w.firstChunkSent = true
+			}
 		}
 
 		if chatResponse.Done {

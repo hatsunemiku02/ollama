@@ -149,6 +149,9 @@ type ChatRequest struct {
 	// Stream enables streaming of returned responses; true by default.
 	Stream *bool `json:"stream,omitempty"`
 
+	// IncludeProgress opts into phase events on streaming chat requests.
+	IncludeProgress bool `json:"include_progress,omitempty"`
+
 	// Format is the format to return the response in (e.g. "json").
 	Format json.RawMessage `json:"format,omitempty"`
 
@@ -665,6 +668,8 @@ type ChatResponse struct {
 	// DoneReason is the reason the model stopped generating text.
 	DoneReason string `json:"done_reason,omitempty"`
 
+	Progress *InferenceProgress `json:"progress,omitempty"`
+
 	DebugInfo *DebugInfo `json:"_debug_info,omitempty"`
 
 	// Logprobs contains log probability information for the generated tokens,
@@ -672,6 +677,14 @@ type ChatResponse struct {
 	Logprobs []Logprob `json:"logprobs,omitempty"`
 
 	Metrics
+}
+
+// InferenceProgress describes work actually reached by this request. Counts
+// describe prompt tokens, including any prefix already available in the cache.
+type InferenceProgress struct {
+	Phase     string `json:"phase"`
+	Processed int    `json:"processed"`
+	Total     int    `json:"total,omitempty"`
 }
 
 // DebugInfo contains debug information for template rendering
